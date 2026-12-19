@@ -154,7 +154,7 @@ void putSticker(Txn &t, const StickerRec &s);   // new or changed (its file kept
 void removeSticker(Txn &t, const std::string &key);
 void setStickerFile(Txn &t, const std::string &key, int state, const std::string &path);
 
-void wipe(Txn &t);  // logout: everything but meta; bumps meta.epoch
+void wipe(Txn &t);  // logout: everything but meta (bar its "task.*" notes); bumps meta.epoch
 
 // Media downloads (phase 4). States: db::MediaState. Creates the media row if
 // the message came before media rows existed.

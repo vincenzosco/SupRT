@@ -659,6 +659,7 @@ void wipe(Txn &t)
     t.db().exec("DELETE FROM calls; DELETE FROM stickers; DELETE FROM message_raw; DELETE FROM media; DELETE FROM reactions; DELETE FROM receipts;"
                 " DELETE FROM messages; DELETE FROM members;"
                 " DELETE FROM contacts; DELETE FROM chats;"
+                " DELETE FROM meta WHERE key LIKE 'task.%';"  // what the bulk jobs asked: of the old account
                 " UPDATE meta SET value = value + 1 WHERE key = 'epoch';");
 }
 

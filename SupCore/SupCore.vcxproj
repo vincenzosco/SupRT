@@ -96,6 +96,7 @@
     <ClInclude Include="chat\voicenote.h" />
     <ClInclude Include="chat\sticker.h" />
     <ClInclude Include="chat\messenger.h" />
+    <ClInclude Include="chat\taskgate.h" />
     <ClInclude Include="common\paths.h" />
     <ClInclude Include="common\db\db.h" />
     <ClInclude Include="common\db\display.h" />

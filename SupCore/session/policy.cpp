@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 
 #include "binary/node.h"
 #include "config.h"
@@ -79,6 +80,32 @@ std::optional<int64_t> serverOffsetMs(const wa::binary::BinaryNode &success, int
     }
     if (t <= 0) return std::nullopt;
     return t * 1000 - localNowMs;
+}
+
+std::string formatSavedVersion(const SavedVersion &v)
+{
+    return std::to_string(v.version[0]) + " " + std::to_string(v.version[1]) + " " + std::to_string(v.version[2]) + " " +
+           std::to_string(v.savedAt);
+}
+
+std::optional<SavedVersion> parseSavedVersion(const std::string &text)
+{
+    long long n[4];
+    int used = 0;
+    if (std::sscanf(text.c_str(), "%lld %lld %lld %lld %n", &n[0], &n[1], &n[2], &n[3], &used) != 4) return std::nullopt;
+    // Every part positive and a plausible size: a damaged file must not become a version.
+    for (long long x : n)
+        if (x <= 0) return std::nullopt;
+    if (n[0] > 100 || n[1] > 100000 || n[2] > 2000000000LL) return std::nullopt;
+    SavedVersion v;
+    v.version = {int(n[0]), int(n[1]), int(n[2])};
+    v.savedAt = n[3];
+    return v;
+}
+
+bool savedVersionFresh(const SavedVersion &v, int64_t nowSec)
+{
+    return v.savedAt <= nowSec && nowSec - v.savedAt < kVersionMaxAgeSec;
 }
 
 std::string phoneDigits(const std::string &phone)

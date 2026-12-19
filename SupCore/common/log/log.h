@@ -55,3 +55,7 @@ private:
 #define SUP_LOG(cat) if (!::sup::logEnabled(cat)) {} else ::sup::LogLine(cat, false)
 // Always-on warning line.
 #define SUP_WARN(cat) ::sup::LogLine(cat, true)
+// SupRT: always-on line that is no warning - the timings of a connection and of the sends and downloads,
+// which have to be in a Release build's core.log (SUP_LOG there is off unless <data>/debug names the category).
+// A few lines per connection or transfer, never per message.
+#define SUP_NOTE(cat) ::sup::LogLine(cat, false)

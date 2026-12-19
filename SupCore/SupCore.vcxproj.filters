@@ -97,6 +97,7 @@
     <ClInclude Include="chat\voicenote.h"><Filter>chat</Filter></ClInclude>
     <ClInclude Include="chat\sticker.h"><Filter>chat</Filter></ClInclude>
     <ClInclude Include="chat\messenger.h"><Filter>chat</Filter></ClInclude>
+    <ClInclude Include="chat\taskgate.h"><Filter>chat</Filter></ClInclude>
     <ClInclude Include="common\paths.h"><Filter>common</Filter></ClInclude>
     <ClInclude Include="common\db\db.h"><Filter>common\db</Filter></ClInclude>
     <ClInclude Include="common\db\display.h"><Filter>common\db</Filter></ClInclude>

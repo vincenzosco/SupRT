@@ -1,6 +1,7 @@
 // What the session does when a connection closes (spec §2): pure, so it is
 // unit-tested (tst_session) apart from the network.
 #pragma once
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <optional>
@@ -53,6 +54,21 @@ void clientIdentity(wa::auth::Config &cfg);
 // without a time. Outgoing messages are stamped with the server's clock: the
 // N9's may be off, and sorting mixes our stamps with the server's.
 std::optional<int64_t> serverOffsetMs(const wa::binary::BinaryNode &success, int64_t localNowMs);
+
+// SupRT: the WA Web version kept on disk between starts. Asking web.whatsapp.com
+// for it before every connection is a whole TLS + HTTP round on the way to the
+// connection itself - the longest step of a start on EDGE; WhatsApp answers an
+// old version with 405, which fetches it again (decide()). So a saved version is
+// used as it is for a week.
+struct SavedVersion {
+    std::array<int, 3> version;
+    int64_t savedAt;  // unix seconds
+};
+std::string formatSavedVersion(const SavedVersion &v);              // "2 3000 1043857760 1766000000"
+std::optional<SavedVersion> parseSavedVersion(const std::string &text);  // nullopt: not ours / damaged
+// Fresh: saved in the last kVersionMaxAgeSec, and not in the future (a clock set back).
+constexpr int64_t kVersionMaxAgeSec = 7 * 24 * 3600;
+bool savedVersionFresh(const SavedVersion &v, int64_t nowSec);
 
 // "79001234567" from "+7 (900) 123-45-67".
 std::string phoneDigits(const std::string &phone);

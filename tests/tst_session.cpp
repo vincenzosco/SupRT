@@ -12,6 +12,7 @@
 
 #include "binary/node.h"
 
+#include "chat/taskgate.h"
 #include "config.h"
 #include "session/heartbeat.h"
 #include "session/policy.h"
@@ -141,3 +142,51 @@ TEST(Session, pairingHelpers)
     ASSERT_EQ(formatPairingCode("odd"), std::string("odd"));
 }
 
+
+// The WA Web version kept between starts: it round-trips, a week is its life, and a
+// damaged or foreign file is no version.
+TEST(Session, savedVersion)
+{
+    const SavedVersion v{{2, 3000, 1043857760}, 1766000000};
+    const std::string text = formatSavedVersion(v);
+    ASSERT_EQ(text, std::string("2 3000 1043857760 1766000000"));
+    const std::optional<SavedVersion> back = parseSavedVersion(text + "\n");
+    ASSERT_TRUE(back.has_value());
+    ASSERT_EQ(back->version[2], 1043857760);
+    ASSERT_EQ(back->savedAt, int64_t(1766000000));
+
+    ASSERT_TRUE(savedVersionFresh(v, v.savedAt + kVersionMaxAgeSec - 1));
+    ASSERT_TRUE(!savedVersionFresh(v, v.savedAt + kVersionMaxAgeSec));
+    ASSERT_TRUE(!savedVersionFresh(v, v.savedAt - 1));  // the clock went back
+
+    for (const char *bad : {"", "garbage", "2 3000 1043857760", "0 0 0 0", "2 3000 -5 1766000000", "999 3000 1 1"})
+        ASSERT_TRUE(!parseSavedVersion(bad).has_value());
+}
+
+// The notes of the jobs after a connection: the same open question is not asked again for a
+// day; a changed one, a stale note or a clock set back is.
+TEST(Session, taskGate)
+{
+    using namespace sup::chat;
+    const std::string a = taskSignature({"x@s.whatsapp.net", "y@s.whatsapp.net"});
+    ASSERT_EQ(a, taskSignature({"y@s.whatsapp.net", "x@s.whatsapp.net"}));  // order does not matter
+    ASSERT_TRUE(a != taskSignature({"x@s.whatsapp.net"}));
+    ASSERT_TRUE(taskSignature({"ab", "c"}) != taskSignature({"a", "bc"}));
+    ASSERT_EQ(taskSignature({}).substr(0, 2), std::string("0:"));
+
+    const int64_t day = 24 * 3600 * 1000;
+    TaskNote n;
+    n.at = 1000000;
+    n.sig = a;
+    ASSERT_TRUE(!taskDue(n, a, n.at + 1000, day));
+    ASSERT_TRUE(taskDue(n, a, n.at + day, day));                        // old
+    ASSERT_TRUE(taskDue(n, taskSignature({"z@s.whatsapp.net"}), n.at + 1000, day));  // changed
+    ASSERT_TRUE(taskDue(n, a, n.at - 1, day));                           // clock back
+    ASSERT_TRUE(taskDue(TaskNote(), a, 5, day));                         // never asked
+
+    const TaskNote back = parseTaskNote(formatTaskNote(n));
+    ASSERT_EQ(back.at, n.at);
+    ASSERT_EQ(back.sig, n.sig);
+    ASSERT_EQ(parseTaskNote("junk").at, int64_t(0));
+    ASSERT_EQ(parseTaskNote("12x 0:0").at, int64_t(0));
+}

@@ -14,6 +14,7 @@
 #include <thread>
 #include <vector>
 
+#include "chat/taskgate.h"
 #include "notify/alerts.h"
 #include "wire/protocol.h"
 
@@ -21,6 +22,7 @@ namespace wa::auth {
 struct Config;
 }
 namespace wa::utils {
+class MediaCache;
 struct ImageThumb;
 struct AnyMessageContent;
 }
@@ -139,6 +141,12 @@ private:
     void resendOutbox();
     void sendMediaNow(const std::string &jid, const std::string &waId, int type, const std::string &caption,
                       const std::string &path, int64_t ts, const std::optional<wa::utils::ImageThumb> &thumb);
+    // SupRT: the jobs that follow a connection wait for its offline backlog (the messages
+    // first, on a slow line), then run once: onOpen, the backlog's end and a 20 s fallback
+    // each call this; the last of them to arrive posts the jobs.
+    void trySettle();
+    TaskNote taskNote(const char *name);                          // any thread: what a job noted last
+    void noteTask(const char *name, const std::string &sig);      // …and how it ended
     void syncGroups();    // bulk lane: subjects + members of every group we are in
     void resolveLids();   // bulk lane: LID contacts whose number is known now -> merged
     void resolveNames();  // bulk lane (SupRT): nameless 1:1 chats -> their verified names, if any
@@ -162,6 +170,12 @@ private:
     std::map<std::thread::id, std::unique_ptr<db::Db>> readers_;
     std::atomic<bool> foreground_{false};  // written on main, read on the session thread
     std::atomic<bool> online_{false};      // logged in (not just the WebSocket up): lane reads
+    // SupRT: what has been uploaded, kept across reconnects: a media message whose connection dropped once
+    // the file was up (a photo takes minutes on EDGE) is sent again without uploading it again.
+    std::shared_ptr<wa::utils::MediaCache> mediaCache_;
+    std::atomic<bool> backlogDone_{false}; // this connection's offline messages are in (or 20 s passed)
+    std::atomic<bool> settled_{false};     // the jobs after the connection are posted
+    std::atomic<long long> attachedAtMs_{0}, openedAtMs_{0}, backlogAtMs_{0};  // steady ms, for the log's timings
     std::atomic<int64_t> serverOffsetMs_{0};  // server clock - ours, from each login
     std::set<std::string> sentThisConn_; // lane thread only: not re-sent from the outbox
     std::string watched_;                // lane thread only: the chat whose presence we follow
