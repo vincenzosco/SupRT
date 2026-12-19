@@ -66,6 +66,11 @@ namespace Sup
 			void Show();
 			void OnRowChanging(Windows::UI::Xaml::Controls::ListViewBase^ sender,
 				Windows::UI::Xaml::Controls::ContainerContentChangingEventArgs^ args);
+			// A held contact row: "pin to Start" for that single contact (his own
+			// tile, his picture, opens straight into his chat). Book rows have no
+			// JID, so nothing is offered for them.
+			void OnRowHolding(Platform::Object^ sender, Windows::UI::Xaml::Input::HoldingRoutedEventArgs^ e);
+			void ShowContactTileMenu(ViewModels::ContactItem^ contact, Windows::UI::Xaml::FrameworkElement^ at);
 
 			sup::data::ReloadGate _gate;
 			std::function<bool()> _onScreen;

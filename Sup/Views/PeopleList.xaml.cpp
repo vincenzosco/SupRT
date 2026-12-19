@@ -6,6 +6,7 @@
 #include "Views\PeopleList.xaml.h"
 #include "Data\phonematch.h"
 #include "Data\utf.h"
+#include "Data\tileid.h"
 #include "Services\AppHost.h"
 #include "ViewModels\ContactGroups.h"
 #include "Views\JumpGrid.h"
@@ -34,6 +35,23 @@ namespace
 	Windows::UI::Xaml::Visibility Shown(bool shown)
 	{
 		return shown ? Windows::UI::Xaml::Visibility::Visible : Windows::UI::Xaml::Visibility::Collapsed;
+	}
+
+	String^ Str(const std::string &utf8)
+	{
+		const std::wstring s = sup::data::utf16(utf8);
+		return ref new String(s.c_str(), static_cast<unsigned>(s.size()));
+	}
+
+	void Ignore(concurrency::task<bool> t)
+	{
+		try
+		{
+			t.get();
+		}
+		catch (Exception^)
+		{
+		}
 	}
 }
 
@@ -262,3 +280,51 @@ void PeopleList::OnRowChanging(ListViewBase^ sender, ContainerContentChangingEve
 	});
 	args->Handled = true;
 }
+
+	void PeopleList::OnRowHolding(Platform::Object^ sender, Windows::UI::Xaml::Input::HoldingRoutedEventArgs^ e)
+	{
+		(void) sender;
+		if (e->HoldingState != Windows::UI::Input::HoldingState::Started)
+		{
+			return;
+		}
+		// Walk up from the held element to the row whose DataContext is a
+		// ContactItem (a WhatsApp person - only those have a JID to pin).
+		Windows::UI::Xaml::FrameworkElement^ row = dynamic_cast<Windows::UI::Xaml::FrameworkElement^>(e->OriginalSource);
+		while (row != nullptr)
+		{
+			auto contact = dynamic_cast<ViewModels::ContactItem^>(row->DataContext);
+			if (contact != nullptr)
+			{
+				ShowContactTileMenu(contact, row);
+				e->Handled = true;
+				return;
+			}
+			row = dynamic_cast<Windows::UI::Xaml::FrameworkElement^>(
+				Windows::UI::Xaml::Media::VisualTreeHelper::GetParent(row));
+		}
+		// A PhoneContactItem (address book, not on WhatsApp): nothing to pin.
+	}
+
+	void PeopleList::ShowContactTileMenu(ViewModels::ContactItem^ contact, Windows::UI::Xaml::FrameworkElement^ at)
+	{
+		using namespace Windows::UI::StartScreen;
+		Localizer &loc = AppHost::Current().Localizer();
+		String^ jid = contact->Jid;
+		String^ title = contact->Name;
+		String^ tileId = Str(sup::data::chatTileId(sup::data::utf8(jid->Data(), jid->Length())));
+		const bool onStart = SecondaryTile::Exists(tileId);
+		String^ logo = contact->AvatarUri->IsEmpty() ? L"ms-appx:///Assets/Square150x150Logo.png" : contact->AvatarUri;
+		auto menu = ref new MenuFlyout();
+		auto item = ref new MenuFlyoutItem();
+		item->Text = loc.GetLower(onStart ? L"SupUnpinFromStart" : L"SupPinToStart");
+		item->IsEnabled = true;
+		item->Click += ref new RoutedEventHandler([tileId, onStart, title, jid, logo](Object^, RoutedEventArgs^)
+		{
+			SecondaryTile^ tile = onStart ? ref new SecondaryTile(tileId)
+				: ref new SecondaryTile(tileId, title, jid, ref new Uri(logo), TileSize::Square150x150);
+			concurrency::create_task(onStart ? tile->RequestDeleteAsync() : tile->RequestCreateAsync()).then(&Ignore);
+		});
+		menu->Items->Append(item);
+		menu->ShowAt(at);
+	}

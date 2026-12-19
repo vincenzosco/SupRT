@@ -57,7 +57,7 @@
         <SemanticZoom x:Name="Zoom" Visibility="Collapsed" Margin="0,9.6,0,0">
             <SemanticZoom.ZoomedInView>
                 <ListView x:Name="People" SelectionMode="None" ItemsSource="{Binding Source={StaticResource Groups}}"
-                          ItemTemplateSelector="{StaticResource RowTemplates}">
+                          ItemTemplateSelector="{StaticResource RowTemplates}" Holding="OnRowHolding">
                     <ListView.ItemContainerStyle>
                         <Style TargetType="ListViewItem">
                             <Setter Property="Margin" Value="0"/>
