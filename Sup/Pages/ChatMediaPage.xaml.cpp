@@ -49,7 +49,6 @@ namespace
 	const Point kGrowC1(0.8f, 0), kGrowC2(0.2f, 1);
 	const Point kHomeC1(0.1f, 0.9f), kHomeC2(0.2f, 1);
 	const double kCrossfade = 0.15;   // the thumbnail into the full picture at landing
-	const double kBack = 0.3;         // a picture let go too soon goes back
 	const double kFade = 0.25;
 
 	String^ Str(const std::string &s)
@@ -73,6 +72,20 @@ namespace
 	{
 		return static_cast<int>(Window::Current->Bounds.Width *
 			Windows::Graphics::Display::DisplayInformation::GetForCurrentView()->RawPixelsPerViewPixel);
+	}
+
+	// How wide to decode the picture shown, for its zoom: 4x the screen's if the
+	// phone has room for it twice over (a decode needs more than the bitmap),
+	// else 2x. Too wide a decode is not an error one can catch: a 6x one crashed
+	// Windows.UI.Xaml with an access violation and no Sup frame in the stack.
+	int DecodeWidth(double aspect)
+	{
+		const int screen = ScreenPixels();
+		const double bitmap = 4.0 * screen * (4.0 * screen / (aspect > 0 ? aspect : 1.0)) * 4;  // bytes
+		const unsigned long long limit = Windows::System::MemoryManager::AppMemoryUsageLimit;
+		const unsigned long long used = Windows::System::MemoryManager::AppMemoryUsage;
+		const double free = limit > used ? static_cast<double>(limit - used) : 0;
+		return free >= 3 * bitmap ? 4 * screen : 2 * screen;
 	}
 
 	void SetStatusBar(bool shown)
@@ -149,6 +162,12 @@ namespace
 		Rect from;
 	};
 	Resume g_resume = { false };
+
+	// One info for every navigation here, alive for the process: with a new one
+	// each time, the viewer opened again after Back crashed in Windows.UI.Xaml
+	// reading freed memory (0xDDDDDDDD) - the frame dropping the forward entry's
+	// info, a class of ours derived from its own, while it still used it.
+	Sup::Controls::QuietTransitionInfo^ g_quiet;
 
 	// Where a picture of this aspect stands in w x h (Stretch Uniform).
 	Rect FitIn(double w, double h, double aspect)
@@ -429,7 +448,8 @@ namespace
 }
 
 ChatMediaPage::ChatMediaPage()
-	: _currentId(0), _building(false), _modelSubscription(0), _thumbSubscription(0), _chrome(true),
+	: _currentId(0), _building(false), _at(-1), _modelSubscription(0), _thumbSubscription(0), _chrome(true),
+	_zooming(false), _captured(false), _lastX(0), _lastY(0), _lastSpread(0), _swipeX(0), _speed(0), _lastTime(0),
 	_fromId(0), _morphed(false), _story(false)
 {
 	InitializeComponent();
@@ -546,7 +566,8 @@ void ChatMediaPage::Show(String^ jid, int64_t msgId)
 		}
 		ShowBar();  // the page goes in this same tick: its bar is back for its return
 		Windows::UI::Xaml::Controls::Frame^ frame = TheFrame();
-		if (frame == nullptr || !frame->Navigate(ChatMediaPage::typeid, parameter, ref new Sup::Controls::QuietTransitionInfo()))
+		if (frame == nullptr || !frame->Navigate(ChatMediaPage::typeid, parameter,
+			g_quiet != nullptr ? g_quiet : (g_quiet = ref new Sup::Controls::QuietTransitionInfo())))
 		{
 			CloseFlight();
 			SetStatusBar(true);
@@ -625,7 +646,7 @@ void ChatMediaPage::OnNavigatedTo(NavigationEventArgs^ e)
 		{
 			return;
 		}
-		const int at = self->Flip->SelectedIndex;
+		const int at = self->_at;
 		for (size_t i = 0; i < self->_slots.size(); ++i)
 		{
 			MediaSlot &slot = self->_slots[i];
@@ -720,10 +741,10 @@ void ChatMediaPage::Sync()
 		if (at < 0)
 		{
 			const int last = static_cast<int>(items->Size) - 1;
-			at = Flip->SelectedIndex < 0 ? last : (std::min)(Flip->SelectedIndex, last);
+			at = _at < 0 ? last : (std::min)(_at, last);
 		}
 		_building = true;
-		Flip->Items->Clear();
+		Flip->Children->Clear();
 		_slots.clear();
 		for (unsigned i = 0; i < items->Size; ++i)
 		{
@@ -733,29 +754,27 @@ void ChatMediaPage::Sync()
 			slot.image = ref new Image();
 			slot.image->Width = Flip->ActualWidth;
 			slot.image->Height = Flip->ActualHeight;
-			slot.scroll = ref new ScrollViewer();
-			slot.scroll->ZoomMode = ZoomMode::Enabled;
-			// Under 1 only to be let go: a pinch that ends there closes (OnZoomed).
-			slot.scroll->MinZoomFactor = 0.7f;
-			slot.scroll->MaxZoomFactor = 4;
-			slot.scroll->HorizontalScrollBarVisibility = ScrollBarVisibility::Hidden;
-			slot.scroll->VerticalScrollBarVisibility = ScrollBarVisibility::Hidden;
-			slot.scroll->Content = slot.image;
+			slot.zoom = ref new Grid();
+			slot.zoom->Children->Append(slot.image);
+			// Transparent, not empty: the black bars beside the picture take touches too.
+			slot.frame = ref new Grid();
+			slot.frame->Background = ref new Windows::UI::Xaml::Media::SolidColorBrush(Windows::UI::Colors::Transparent);
+			slot.frame->Children->Append(slot.zoom);
 			Hook(slot);
-			auto page = ref new FlipViewItem();
-			page->Content = slot.scroll;
-			Flip->Items->Append(page);
+			slot.frame->Visibility = Windows::UI::Xaml::Visibility::Collapsed;
+			Flip->Children->Append(slot.frame);
 			_slots.push_back(slot);
 		}
-		Flip->SelectedIndex = at;
 		_building = false;
+		GoTo(at);
+		return;
 	}
 	Select();
 }
 
 void ChatMediaPage::Select()
 {
-	const int at = Flip->SelectedIndex;
+	const int at = _at;
 	if (_building || at < 0 || at >= static_cast<int>(_slots.size()))
 	{
 		return;
@@ -765,7 +784,7 @@ void ChatMediaPage::Select()
 		MediaSlot &slot = _slots[i];
 		if (slot.id == _currentId && static_cast<int>(i) != at)
 		{
-			slot.scroll->ChangeView(nullptr, nullptr, 1.0f, true);  // left: unzoomed when one comes back
+			ResetZoom(slot);  // left: unzoomed when one comes back
 		}
 		if (std::abs(static_cast<int>(i) - at) > 1 && slot.asked != 0)
 		{
@@ -813,7 +832,7 @@ void ChatMediaPage::ShowSegments()
 	Segments->Children->Clear();
 	Segments->ColumnDefinitions->Clear();
 	_run.clear();
-	const int at = Flip->SelectedIndex;
+	const int at = _at;
 	if (at < 0 || at >= static_cast<int>(_slots.size()) || !_model || Leaving())
 	{
 		Segments->Visibility = Windows::UI::Xaml::Visibility::Collapsed;
@@ -884,7 +903,7 @@ void ChatMediaPage::ShowSegments()
 
 void ChatMediaPage::Turn(int by)
 {
-	const int at = Flip->SelectedIndex;
+	const int at = _at;
 	size_t k = 0;
 	while (k < _run.size() && static_cast<int>(_run[k]) != at)
 	{
@@ -905,7 +924,7 @@ void ChatMediaPage::Turn(int by)
 		ShowSegments();  // their first again, from the start
 		return;
 	}
-	Flip->SelectedIndex = static_cast<int>(_run[by > 0 ? k + 1 : k - 1]);  // Select shows the segments
+	GoTo(static_cast<int>(_run[by > 0 ? k + 1 : k - 1]));  // Select shows the segments
 }
 
 void ChatMediaPage::OnPressed(Object^ sender, PointerRoutedEventArgs^ e)
@@ -975,7 +994,19 @@ void ChatMediaPage::Load(size_t at, int level)
 	const int width = ScreenPixels();
 	if (level == 2)
 	{
-		Sup::Controls::DecodePicture(file, 2 * width, Shower(slot.id, 2));
+		// A decode that fails (out of memory is one) leaves the preview; so it is
+		// tried once more at twice the screen, which is what the page used to ask.
+		const int wide = DecodeWidth(AspectOf(slot.id));
+		auto show = Shower(slot.id, 2);
+		Sup::Controls::DecodePicture(file, wide, [file, width, wide, show](ImageSource^ image)
+		{
+			if (image == nullptr && wide > 2 * width)
+			{
+				Sup::Controls::DecodePicture(file, 2 * width, show);
+				return;
+			}
+			show(image);
+		});
 	}
 	else if (!item->Thumb().empty())
 	{
@@ -1053,7 +1084,7 @@ void ChatMediaPage::ShowInfo()
 		Who->Text = chat != nullptr ? chat->Title : Str(sup::data::phoneTitle(_jid));
 	}
 	When->Text = host.Format().LastSeen(row.ts / 1000) + L" \x00B7 " +
-		loc.Format(L"SupViewerOf", Num(static_cast<size_t>(Flip->SelectedIndex) + 1), Num(_slots.size()));
+		loc.Format(L"SupViewerOf", Num(static_cast<size_t>(_at) + 1), Num(_slots.size()));
 	Caption->Text = Str(row.caption);
 	Caption->Visibility = Shown(!row.caption.empty());
 
@@ -1112,10 +1143,15 @@ void ChatMediaPage::Linger()
 	}
 }
 
-void ChatMediaPage::OnSelectionChanged(Object^ sender, SelectionChangedEventArgs^ e)
+// The pages not shown are collapsed so that they cannot take touches.
+void ChatMediaPage::GoTo(int index)
 {
-	(void) sender;
-	(void) e;
+	_at = index;
+	for (size_t i = 0; i < _slots.size(); ++i)
+	{
+		_slots[i].frame->Visibility = static_cast<int>(i) == _at ? Windows::UI::Xaml::Visibility::Visible
+			: Windows::UI::Xaml::Visibility::Collapsed;
+	}
 	Select();
 }
 
@@ -1152,6 +1188,7 @@ void ChatMediaPage::OnFlipSizeChanged(Object^ sender, SizeChangedEventArgs^ e)
 	{
 		_slots[i].image->Width = e->NewSize.Width;
 		_slots[i].image->Height = e->NewSize.Height;
+		ResetZoom(_slots[i]);  // its offsets were for the old size
 	}
 }
 
@@ -1232,94 +1269,306 @@ void ChatMediaPage::OnDeleteClick(Object^ sender, RoutedEventArgs^ e)
 	}
 }
 
-// A page's picture follows a finger up or down at 100 % - shrinking, the black
-// thinning - and closes past the threshold or on a flick (Data/viewerclose);
-// TranslateY with System: the FlipView keeps the sideways swipe and the
-// scroller its pinch (probe D3's recipe, TranslateX there). Zoomed in, the
-// finger pans the picture as always.
+namespace
+{
+	const double kMaxZoom = 8;     // the author's choice; the picture is soft past its decoded width (Load)
+	const double kMinZoom = 0.7;   // under 1 only on the way to closing (viewerPinchCloses)
+	const double kZoomBack = 0.3;
+
+	// One axis of the zoom's offset: the picture (at `at`, `size` long in a box
+	// `box` long, at 1x) covers the box where it is larger and is centred where
+	// smaller, so panning stops at the picture's edge, not at the black bars'.
+	double ClampAxis(double offset, double box, double at, double size, double scale)
+	{
+		if (size * scale <= box)
+		{
+			return (box - size * scale) / 2 - at * scale;
+		}
+		const double lo = box - (at + size) * scale;
+		const double hi = -at * scale;
+		return offset < lo ? lo : (offset > hi ? hi : offset);
+	}
+}
+
+// The zoom lives on the box around the image, so the image's own transform
+// stays at rest for Leave's flight. Raw pointer events, not manipulation
+// events: those never started on the page (see the header).
 void ChatMediaPage::Hook(MediaSlot &slot)
 {
-	slot.image->ManipulationMode = ManipulationModes::TranslateY | ManipulationModes::TranslateRailsY |
-		ManipulationModes::System;
+	slot.scale = 1;
+	slot.x = slot.y = 0;
 	slot.image->RenderTransformOrigin = Point(0.5f, 0.5f);
 	slot.image->RenderTransform = ref new CompositeTransform();
-	slot.image->ManipulationDelta += ref new ManipulationDeltaEventHandler(this, &ChatMediaPage::OnDragDelta);
-	slot.image->ManipulationCompleted += ref new ManipulationCompletedEventHandler(this, &ChatMediaPage::OnDragCompleted);
-	slot.scroll->ViewChanged += ref new EventHandler<ScrollViewerViewChangedEventArgs^>(this, &ChatMediaPage::OnZoomed);
+	slot.zoom->RenderTransform = ref new CompositeTransform();
+	slot.zoom->IsHitTestVisible = false;  // the touch must land on the frame, which is never moved
+	slot.frame->ManipulationMode = ManipulationModes::None;
+	slot.frame->PointerPressed += ref new PointerEventHandler(this, &ChatMediaPage::OnTouchDown);
+	slot.frame->PointerMoved += ref new PointerEventHandler(this, &ChatMediaPage::OnTouchMove);
+	slot.frame->PointerReleased += ref new PointerEventHandler(this, &ChatMediaPage::OnTouchUp);
+	slot.frame->PointerCanceled += ref new PointerEventHandler(this, &ChatMediaPage::OnTouchUp);
+	slot.frame->PointerCaptureLost += ref new PointerEventHandler(this, &ChatMediaPage::OnTouchUp);
 }
 
-MediaSlot *ChatMediaPage::SlotOf(Object^ image)
+void ChatMediaPage::OnTouchDown(Object^ sender, PointerRoutedEventArgs^ e)
 {
-	for (size_t i = 0; i < _slots.size(); ++i)
-	{
-		if (_slots[i].image == image)
-		{
-			return &_slots[i];
-		}
-	}
-	return nullptr;
-}
-
-void ChatMediaPage::OnDragDelta(Object^ sender, ManipulationDeltaRoutedEventArgs^ e)
-{
-	MediaSlot *slot = SlotOf(sender);
-	if (slot == nullptr || slot->scroll->ZoomFactor > 1.01f || Leaving())
+	MediaSlot *slot = PageShown();
+	if (slot == nullptr || Leaving())
 	{
 		return;
 	}
-	const double height = Root->ActualHeight;
-	const double dy = e->Cumulative.Translation.Y;
-	auto move = safe_cast<CompositeTransform^>(slot->image->RenderTransform);
-	move->TranslateY = dy;
-	move->ScaleX = sup::data::viewerDragScale(dy, height);
-	move->ScaleY = sup::data::viewerDragScale(dy, height);
+	const Point at = e->GetCurrentPoint(slot->frame)->Position;
+	Touch touch = { e->Pointer->PointerId, e->Pointer, at.X, at.Y };
+	_touches.push_back(touch);
+	if (_touches.size() == 1)
+	{
+		_zooming = slot->scale > 1.01;
+		_captured = false;
+		_swipeX = at.X;
+		_speed = 0;
+		_lastTime = 0;
+	}
+	else
+	{
+		// A second finger: a pinch. At 1x the swipe so far is undone (x is only
+		// the swipe's there); zoomed in, x is where the picture is - kept.
+		_zooming = true;
+		if (slot->scale <= 1.01)
+		{
+			slot->x = 0;
+			ShowZoom(*slot);
+		}
+		Capture();
+	}
+	Restart();
+}
+
+void ChatMediaPage::Capture()
+{
+	if (!_captured)
+	{
+		const MediaSlot &slot = _slots[_at];
+		for (size_t i = 0; i < _touches.size(); ++i)
+		{
+			slot.frame->CapturePointer(_touches[i].pointer);
+		}
+		_captured = true;
+	}
+}
+
+// A finger landed or lifted: the next step measures from here, so the picture
+// does not jump with the centre.
+void ChatMediaPage::Restart()
+{
+	_lastX = _lastY = _lastSpread = 0;
+	for (size_t i = 0; i < _touches.size(); ++i)
+	{
+		_lastX += _touches[i].x;
+		_lastY += _touches[i].y;
+	}
+	if (_touches.empty())
+	{
+		return;
+	}
+	_lastX /= _touches.size();
+	_lastY /= _touches.size();
+	if (_touches.size() >= 2)
+	{
+		_lastSpread = std::hypot(_touches[1].x - _touches[0].x, _touches[1].y - _touches[0].y);
+	}
+}
+
+void ChatMediaPage::OnTouchMove(Object^ sender, PointerRoutedEventArgs^ e)
+{
+	MediaSlot *slot = PageShown();
+	if (slot == nullptr || Leaving())
+	{
+		return;
+	}
+	Windows::UI::Input::PointerPoint^ point = e->GetCurrentPoint(slot->frame);
+	bool mine = false;
+	for (size_t i = 0; i < _touches.size(); ++i)
+	{
+		if (_touches[i].id == e->Pointer->PointerId)
+		{
+			_touches[i].x = point->Position.X;
+			_touches[i].y = point->Position.Y;
+			mine = true;
+		}
+	}
+	if (!mine)
+	{
+		return;
+	}
+	if (!_zooming)
+	{
+		const double dx = point->Position.X - _swipeX;
+		if (!_captured && std::abs(dx) > 10)
+		{
+			Capture();  // a tap is not captured: it stays a tap
+		}
+		if (_captured)
+		{
+			if (_lastTime != 0 && point->Timestamp > _lastTime)
+			{
+				_speed = (dx - slot->x) / ((point->Timestamp - _lastTime) / 1000.0);  // DIP per ms
+			}
+			_lastTime = point->Timestamp;
+			slot->x = dx;
+			ShowZoom(*slot);
+		}
+		return;
+	}
+	Capture();
+	double x = 0, y = 0, spread = 0;
+	for (size_t i = 0; i < _touches.size(); ++i)
+	{
+		x += _touches[i].x;
+		y += _touches[i].y;
+	}
+	x /= _touches.size();
+	y /= _touches.size();
+	double scale = slot->scale;
+	if (_touches.size() >= 2)
+	{
+		spread = std::hypot(_touches[1].x - _touches[0].x, _touches[1].y - _touches[0].y);
+		if (_lastSpread > 0)
+		{
+			scale = (std::max)(kMinZoom, (std::min)(kMaxZoom, slot->scale * spread / _lastSpread));
+		}
+	}
+	// Scaling about the page's corner would slide the picture away from the
+	// fingers: this keeps the point under their centre where it was.
+	slot->x = x - (_lastX - slot->x) * scale / slot->scale;
+	slot->y = y - (_lastY - slot->y) * scale / slot->scale;
+	slot->scale = scale;
+	if (scale >= 1)
+	{
+		ClampZoom(*slot);
+	}
+	ShowZoom(*slot);
+	_lastX = x;
+	_lastY = y;
+	_lastSpread = spread;
 	_viewer->drag();
 }
 
-void ChatMediaPage::OnDragCompleted(Object^ sender, ManipulationCompletedRoutedEventArgs^ e)
+void ChatMediaPage::OnTouchUp(Object^ sender, PointerRoutedEventArgs^ e)
 {
-	MediaSlot *slot = SlotOf(sender);
-	if (slot == nullptr || slot->scroll->ZoomFactor > 1.01f || Leaving())
+	MediaSlot *slot = PageShown();
+	bool found = false;
+	for (size_t i = 0; i < _touches.size(); ++i)
+	{
+		if (_touches[i].id == e->Pointer->PointerId)
+		{
+			_touches.erase(_touches.begin() + i);
+			found = true;
+			break;
+		}
+	}
+	if (!found || slot == nullptr)
+	{
+		return;  // CaptureLost after Released: gone already
+	}
+	slot->frame->ReleasePointerCapture(e->Pointer);
+	if (!_touches.empty())
+	{
+		Restart();  // one finger lifted of two: the other goes on panning
+		return;
+	}
+	_captured = false;
+	if (Leaving())
 	{
 		return;
 	}
-	const double height = Root->ActualHeight;
-	const double dy = e->Cumulative.Translation.Y;
-	if (sup::data::viewerShouldClose(dy, height, e->Velocities.Linear.Y))
+	if (_zooming)
+	{
+		EndZoom(*slot);
+		return;
+	}
+	// A quarter of the page or a flick of 0.5 DIP/ms turns the page: thresholds
+	// by feel, not measured.
+	const double dx = slot->x;
+	const double w = slot->frame->ActualWidth;
+	const int step = (dx < -w / 4 || _speed < -0.5) ? 1 : ((dx > w / 4 || _speed > 0.5) ? -1 : 0);
+	const int to = _at + step;
+	if (step != 0 && to >= 0 && to < static_cast<int>(_slots.size()))
+	{
+		ResetZoom(*slot);
+		GoTo(to);
+		return;
+	}
+	if (dx != 0)
+	{
+		slot->x = 0;
+		SlideZoom(*slot, 1, dx, 0);
+	}
+}
+
+// Under 1x is only a way to closing, so a pinch that rests between 0.9 and 1 goes back to 1.
+void ChatMediaPage::EndZoom(MediaSlot &slot)
+{
+	if (Leaving())
+	{
+		return;
+	}
+	if (sup::data::viewerPinchCloses(slot.scale))
 	{
 		Leave();
 		return;
 	}
-	// Let go too soon: back to its place.
-	auto move = safe_cast<CompositeTransform^>(slot->image->RenderTransform);
-	const double scale = move->ScaleX;
-	move->TranslateY = 0;
-	move->ScaleX = 1;
-	move->ScaleY = 1;
+	if (slot.scale >= 1)
+	{
+		return;
+	}
+	const double fromScale = slot.scale, fromX = slot.x, fromY = slot.y;
+	slot.scale = 1;
+	ClampZoom(slot);
+	SlideZoom(slot, fromScale, fromX, fromY);
+}
+
+void ChatMediaPage::SlideZoom(MediaSlot &slot, double fromScale, double fromX, double fromY)
+{
+	ShowZoom(slot);
+	auto move = safe_cast<CompositeTransform^>(slot.zoom->RenderTransform);
 	auto board = ref new Storyboard();
-	Sup::Controls::Motion::AddSlide(board, move, L"TranslateY", dy, 0, 0, kBack);
-	Sup::Controls::Motion::AddSlide(board, move, L"ScaleX", scale, 1, 0, kBack);
-	Sup::Controls::Motion::AddSlide(board, move, L"ScaleY", scale, 1, 0, kBack);
-	board->Completed += ref new EventHandler<Object^>([](Object^ s, Object^) { safe_cast<Storyboard^>(s)->Stop(); });
+	Sup::Controls::Motion::AddSlide(board, move, L"ScaleX", fromScale, slot.scale, 0, kZoomBack);
+	Sup::Controls::Motion::AddSlide(board, move, L"ScaleY", fromScale, slot.scale, 0, kZoomBack);
+	Sup::Controls::Motion::AddSlide(board, move, L"TranslateX", fromX, slot.x, 0, kZoomBack);
+	Sup::Controls::Motion::AddSlide(board, move, L"TranslateY", fromY, slot.y, 0, kZoomBack);
+	board->Completed += ref new EventHandler<Object^>([](Object^ b, Object^) { safe_cast<Storyboard^>(b)->Stop(); });
 	board->Begin();
 }
 
-// A pinch that ended under 0.9 closes; between that and 1, back to 1.
-void ChatMediaPage::OnZoomed(Object^ sender, ScrollViewerViewChangedEventArgs^ e)
+void ChatMediaPage::ClampZoom(MediaSlot &slot)
 {
-	auto scroll = safe_cast<ScrollViewer^>(sender);
-	if (e->IsIntermediate || Leaving())
-	{
-		return;
-	}
-	if (sup::data::viewerPinchCloses(scroll->ZoomFactor))
-	{
-		Leave();
-	}
-	else if (scroll->ZoomFactor < 1)
-	{
-		scroll->ChangeView(nullptr, nullptr, 1.0f);
-	}
+	const double w = slot.frame->ActualWidth;
+	const double h = slot.frame->ActualHeight;
+	const Rect fit = FitIn(w, h, AspectOf(slot.id));
+	slot.x = ClampAxis(slot.x, w, fit.X, fit.Width, slot.scale);
+	slot.y = ClampAxis(slot.y, h, fit.Y, fit.Height, slot.scale);
+}
+
+void ChatMediaPage::ShowZoom(MediaSlot &slot)
+{
+	auto move = safe_cast<CompositeTransform^>(slot.zoom->RenderTransform);
+	move->ScaleX = slot.scale;
+	move->ScaleY = slot.scale;
+	move->TranslateX = slot.x;
+	move->TranslateY = slot.y;
+}
+
+void ChatMediaPage::ResetZoom(MediaSlot &slot)
+{
+	slot.scale = 1;
+	slot.x = slot.y = 0;
+	ShowZoom(slot);
+}
+
+// The page shown: the only one visible, so the only one touched (a sender
+// compared against each page's grid found none).
+MediaSlot *ChatMediaPage::PageShown()
+{
+	return _at >= 0 && _at < static_cast<int>(_slots.size()) ? &_slots[_at] : nullptr;
 }
 
 // Where a picture of this aspect stands on the page (Stretch Uniform), in Root's coordinates.
@@ -1364,7 +1613,7 @@ void ChatMediaPage::Landed()
 	RunFlight(board, []() { CloseFlight(); });
 }
 
-// Back, a drag or a pinch. Came by the frame's transition: back by it. Came
+// Back or a pinch. Came by the frame's transition: back by it. Came
 // by a flight: the picture as it stands now goes over the pages, the frame
 // goes back quietly under the black, and the picture flies into its
 // thumbnail where that stands then - when it is the one the viewer opened on
@@ -1393,7 +1642,7 @@ void ChatMediaPage::GoAway()
 		frame->GoBack();
 		return;
 	}
-	const int at = Flip->SelectedIndex;
+	const int at = _at;
 	MediaSlot *slot = at >= 0 && at < static_cast<int>(_slots.size()) ? &_slots[at] : nullptr;
 	g_flight.shade->Opacity = 1;
 	Rect fit;
@@ -1406,10 +1655,17 @@ void ChatMediaPage::GoAway()
 		const double dy = move->TranslateY;
 		const Rect root = InWindow(Root);
 		fit = FitRect(AspectOf(slot->id));
-		fit.X += root.X;
-		fit.Y += root.Y;
 		sx = (1 - s) * fit.Width / 2;
 		sy = dy + (1 - s) * fit.Height / 2;
+		if (slot->scale != 1 || slot->x != 0 || slot->y != 0)
+		{
+			// The flier starts where the zoom shows the picture, not at its fit.
+			s = slot->scale;
+			sx = slot->x + (s - 1) * fit.X;
+			sy = slot->y + (s - 1) * fit.Y;
+		}
+		fit.X += root.X;
+		fit.Y += root.Y;
 		g_flight.flier->Source = slot->image->Source;
 		g_flight.flier->Clip = nullptr;
 		Canvas::SetLeft(g_flight.flier, fit.X);

@@ -31,8 +31,10 @@
              not here: it flies over the live page, in Overlay's panel (the
              header's comment). -->
         <Rectangle x:Name="Shade" Fill="Black"/>
-        <FlipView x:Name="Flip" Background="Transparent" SelectionChanged="OnSelectionChanged"
-                  SizeChanged="OnFlipSizeChanged"/>
+        <!-- Not a FlipView: its swipe took every touch before a page's pinch could
+             start (the header of ChatMediaPage.xaml.h). The pages lie one over
+             another, the one shown visible (ChatMediaPage::GoTo). -->
+        <Grid x:Name="Flip" Background="Transparent" SizeChanged="OnFlipSizeChanged"/>
 
         <!-- Download / play of the page shown, and its transfer. -->
         <!-- A ring of 80 in the bar button's proportions (WaCircleButtonStyle's

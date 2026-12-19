@@ -1,9 +1,9 @@
 //
 // ChatMediaPage.xaml.h
 // A chat's photos and videos one by one, full screen (modern Metro spec §6.5,
-// the mock-up's viewer; before it plan U4 task 10): a FlipView from older to
+// the mock-up's viewer; before it plan U4 task 10): pages from older to
 // newer over MediaModel's viewer list, opened at "<jid>|<msgId>"; each page
-// zooms (a ScrollViewer, up to 4x). Over it the chrome - who sent it, "today
+// zooms by hand. Over it the chrome - who sent it, "today
 // 20:31 - 3 of 128", the caption, and the phone's own bar, translucent over
 // the picture as Photos' is: save / forward / share and, in its menu, delete
 // (Services/MediaActions). The bar is shown only after the page has arrived,
@@ -38,21 +38,26 @@
 // moved) - if it is the one the viewer opened on and on screen; otherwise it
 // fades out with the black. A page's Back while the picture moves is held
 // (the frame's Navigating). Opened otherwise (no thumbnail), the frame's own
-// transition, both ways. Closed by Back, a drag up or down at 100 % past 18 %
-// of the screen or flicked (the picture follows the finger, shrinking; the
-// black stays - nothing live is under a page), or a pinch that ends under 0.9
+// transition, both ways. Closed by Back or a pinch that ends under 0.9
 // (Data/viewerclose). The status bar comes back as it starts going. Forward
 // opens the picker over it; Back from there makes the page anew (its cache
 // is off: one viewer at a time) at the picture it showed, with its way home.
 //
-// The pages are FlipViewItems made here, not a template over the model's
-// list: a FlipView has no ContainerContentChanging to load and drop pictures
-// by, and an item that is its own container is never recycled under a load in
-// flight. Only the page shown is decoded from its file (at twice the
-// screen's width, enough for the zoom); its two neighbours show previews, the
-// rest nothing - full pictures of a whole chat would not fit a 512 MB phone.
-// When the model's list changes (a photo came or was deleted) the pages are
-// made again and the one shown stays by its id.
+// The pages are made here, one grid each (GoTo shows one), not a template over
+// the model's list: nothing is recycled under a load in flight. Only the page
+// shown is decoded from its file (at four times the screen's width where
+// memory allows, else twice); its two
+// neighbours show previews, the rest nothing - full pictures of a whole chat
+// would not fit a 512 MB phone. When the model's list changes (a photo came or
+// was deleted) the pages are made again and the one shown stays by its id.
+//
+// Zoom, pan and the swipe to a neighbour are ours (OnTouch*), from the page's
+// raw pointer events. A FlipView took the touch for its own swipe before a
+// pinch could start; a ScrollViewer's zoom ran about the picture's top, not the
+// fingers, and past its limit slid the picture aside and snapped it back; and
+// manipulation events on the page never started although its PointerPressed
+// came (cause not found). The cost: no system animation on a swipe, and no
+// drag down to close - Back or a pinch below 0.9 does it.
 //
 // Statuses (opened on "status@broadcast", modern Metro §6.9): on top a segment
 // of 2.5 (the SDK's PhoneStrokeThickness) per status of the person shown,
@@ -81,11 +86,13 @@ namespace Sup
 {
 	namespace Pages
 	{
-		// One page of the FlipView.
+		// One page of the viewer.
 		struct MediaSlot
 		{
-			Windows::UI::Xaml::Controls::ScrollViewer^ scroll;
+			Windows::UI::Xaml::Controls::Grid^ frame;  // the page: takes the gesture, never moves
+			Windows::UI::Xaml::Controls::Grid^ zoom;   // the picture box in it, scaled and moved by the fingers
 			Windows::UI::Xaml::Controls::Image^ image;
+			double scale, x, y;  // the zoom: a box point p shows at p * scale + (x, y)
 			int64_t id;
 			int asked;  // 0 nothing, 1 the preview, 2 the file
 			int shown;
@@ -127,12 +134,12 @@ namespace Sup
 			void Linger();                 // the chrome's 3 s again (ViewerFlow's Keep)
 			bool Leaving() const { return _viewer && _viewer->leaving(); }
 			ViewModels::MediaItem^ Current();
-			void Hook(MediaSlot &slot);    // the drag and the pinch that close
-			MediaSlot *SlotOf(Platform::Object^ image);
+			void Hook(MediaSlot &slot);    // the fingers' zoom
+			MediaSlot *PageShown();        // nullptr if none
 			Windows::Foundation::Rect FitRect(double aspect);
 			double AspectOf(int64_t id);
 			void Leave();
-			void OnSelectionChanged(Platform::Object^ sender, Windows::UI::Xaml::Controls::SelectionChangedEventArgs^ e);
+			void GoTo(int index);  // the page shown (_at): the others hidden
 			void OnTapped(Platform::Object^ sender, Windows::UI::Xaml::Input::TappedRoutedEventArgs^ e);
 			void OnFlipSizeChanged(Platform::Object^ sender, Windows::UI::Xaml::SizeChangedEventArgs^ e);
 			void OnActionClick(Platform::Object^ sender, Windows::UI::Xaml::RoutedEventArgs^ e);
@@ -140,13 +147,34 @@ namespace Sup
 			void OnForwardClick(Platform::Object^ sender, Windows::UI::Xaml::RoutedEventArgs^ e);
 			void OnShareClick(Platform::Object^ sender, Windows::UI::Xaml::RoutedEventArgs^ e);
 			void OnDeleteClick(Platform::Object^ sender, Windows::UI::Xaml::RoutedEventArgs^ e);
-			void OnDragDelta(Platform::Object^ sender, Windows::UI::Xaml::Input::ManipulationDeltaRoutedEventArgs^ e);
-			void OnDragCompleted(Platform::Object^ sender, Windows::UI::Xaml::Input::ManipulationCompletedRoutedEventArgs^ e);
-			void OnZoomed(Platform::Object^ sender, Windows::UI::Xaml::Controls::ScrollViewerViewChangedEventArgs^ e);
+			void OnTouchDown(Platform::Object^ sender, Windows::UI::Xaml::Input::PointerRoutedEventArgs^ e);
+			void OnTouchMove(Platform::Object^ sender, Windows::UI::Xaml::Input::PointerRoutedEventArgs^ e);
+			void OnTouchUp(Platform::Object^ sender, Windows::UI::Xaml::Input::PointerRoutedEventArgs^ e);
+			void Restart();   // fingers landed or lifted: measure the next step from here
+			void Capture();   // every finger's events come to the page, wherever it goes
+			void EndZoom(MediaSlot &slot);
+			void ClampZoom(MediaSlot &slot);
+			void ShowZoom(MediaSlot &slot);
+			void ResetZoom(MediaSlot &slot);
+			void SlideZoom(MediaSlot &slot, double fromScale, double fromX, double fromY);
+			// The fingers on the page shown, and the last step's centre and spread
+			// (the page's DIP); _zooming: this gesture zooms or pans, otherwise
+			// it swipes to a neighbour; _swipeX: where the swipe began.
+			struct Touch
+			{
+				unsigned id;
+				Windows::UI::Xaml::Input::Pointer^ pointer;
+				double x, y;
+			};
+			std::vector<Touch> _touches;
+			bool _zooming, _captured;
+			double _lastX, _lastY, _lastSpread, _swipeX, _speed;
+			unsigned long long _lastTime;
 
 			std::string _jid;
 			int64_t _currentId;
 			bool _building;
+			int _at;  // the page shown, -1 none
 			std::unique_ptr<ViewModels::MediaModel> _model;
 			std::vector<MediaSlot> _slots;
 			ViewModels::MediaItem^ _listened;
