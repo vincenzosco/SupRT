@@ -293,7 +293,7 @@ void PeopleList::OnRowChanging(ListViewBase^ sender, ContainerContentChangingEve
 		Windows::UI::Xaml::FrameworkElement^ row = dynamic_cast<Windows::UI::Xaml::FrameworkElement^>(e->OriginalSource);
 		while (row != nullptr)
 		{
-			auto contact = dynamic_cast<ViewModels::ContactItem^>(row->DataContext);
+			auto contact = dynamic_cast<ContactItem^>(row->DataContext);
 			if (contact != nullptr)
 			{
 				ShowContactTileMenu(contact, row);
@@ -306,7 +306,7 @@ void PeopleList::OnRowChanging(ListViewBase^ sender, ContainerContentChangingEve
 		// A PhoneContactItem (address book, not on WhatsApp): nothing to pin.
 	}
 
-	void PeopleList::ShowContactTileMenu(ViewModels::ContactItem^ contact, Windows::UI::Xaml::FrameworkElement^ at)
+	void PeopleList::ShowContactTileMenu(ContactItem^ contact, Windows::UI::Xaml::FrameworkElement^ at)
 	{
 		using namespace Windows::UI::StartScreen;
 		Localizer &loc = AppHost::Current().Localizer();

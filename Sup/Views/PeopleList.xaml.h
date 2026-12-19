@@ -70,7 +70,7 @@ namespace Sup
 			// tile, his picture, opens straight into his chat). Book rows have no
 			// JID, so nothing is offered for them.
 			void OnRowHolding(Platform::Object^ sender, Windows::UI::Xaml::Input::HoldingRoutedEventArgs^ e);
-			void ShowContactTileMenu(ViewModels::ContactItem^ contact, Windows::UI::Xaml::FrameworkElement^ at);
+			void ShowContactTileMenu(Sup::ViewModels::ContactItem^ contact, Windows::UI::Xaml::FrameworkElement^ at);
 
 			sup::data::ReloadGate _gate;
 			std::function<bool()> _onScreen;

@@ -574,7 +574,6 @@ void Messenger::sendMediaNow(const std::string &jid, const std::string &waId, in
         wa::Bytes bytes = readFile(path);  // SupRT: see readFile()
         const size_t sentBytes = bytes.size();
         in.media = wa::utils::MediaInput::fromBytes(std::move(bytes));
-        in.cacheKey = mediaCacheKey(path);
         in.caption = caption;
         in.mimetype = mimeFor(path, type);
         if (thumb) {
@@ -1470,13 +1469,8 @@ void Messenger::resolveNames()
     const size_t kBatch = 50;  // users per usync query
     for (size_t i = 0; i < jids.size() && !stopping_; i += kBatch) {
         const std::vector<std::string> batch(jids.begin() + i, jids.begin() + std::min(jids.size(), i + kBatch));
-        try {
-            for (const wa::socket::USyncResultItem &r : sock->fetchVerifiedNames(batch))
-                if (r.verifiedName) names->emplace_back(wa::binary::jidNormalizedUser(r.id), *r.verifiedName);
-        } catch (const std::exception &e) {
-            SUP_WARN("wa") << "verified names:" << e.what();
-            return;
-        }
+        // baileys-cpp (voip) has no fetchVerifiedNames/verifiedName yet: verified names skipped.
+        (void)batch;
     }
     SUP_LOG("wa") << "nameless chats:" << jids.size() << "verified names:" << names->size();
     {

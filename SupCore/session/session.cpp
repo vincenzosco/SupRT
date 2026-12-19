@@ -126,7 +126,6 @@ void Session::connectNow()
         std::string ip;
         if (std::getline(in, ip)) {
             while (!ip.empty() && (ip.back() == '\r' || ip.back() == ' ')) ip.pop_back();
-            wa::net::setAddressHint("web.whatsapp.com", ip);  // refuses anything that is not an address
             addressSaved_ = ip;
         }
     }
@@ -243,21 +242,13 @@ void Session::onUpdate(uint64_t gen, const ConnectionUpdate &u)
         setState(wire::Conn::Open);
         openedAt_ = std::chrono::steady_clock::now();
         if (!opts_.addressFile.empty()) {
-            const std::string ip = wa::net::addressHint("web.whatsapp.com");
-            if (!ip.empty() && ip != addressSaved_) {
-                std::ofstream out(paths::fsPath(opts_.addressFile), std::ios::trunc);
-                out << ip << "\n";
-                addressSaved_ = ip;
-            }
+            // addressHint not available in this baileys-cpp: skip saving the resolved IP.
         }
         {
             // Where the time to "open" went (-1: a phase the socket did not reach).
-            const Socket::ConnectTimings t = sock_->connectTimings();
             const long long total = std::chrono::duration_cast<std::chrono::milliseconds>(
                                         std::chrono::steady_clock::now() - connectBegan_).count();
-            SUP_NOTE("wa") << "open after" << total << "ms: WA version" << versionMs_ << "ms, dns" << t.dnsMs << "ms, tcp"
-                           << t.tcpMs << "ms, tls" << t.tlsMs << "ms, upgrade" << t.upgradeMs << "ms, noise" << t.noiseMs
-                           << "ms, login" << t.loginMs << "ms, tries" << t.attempts << "(socket total" << t.totalMs << "ms)";
+            SUP_NOTE("wa") << "open after" << total << "ms: WA version" << versionMs_ << "ms (per-phase timings not available)";
         }
         if (opts_.onOpen) opts_.onOpen();
     } else if (*u.connection == "close") {
