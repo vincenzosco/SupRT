@@ -38,6 +38,17 @@
             <m3:LockScreen Notification="badge" BadgeLogo="Assets\BadgeLogo.png"/>
             <m3:SplashScreen Image="Assets\SplashScreen.png"/>
         </m3:VisualElements>
+        <!-- Documents takes only declared types: the logs copied there (Services/LogExport). -->
+        <Extensions>
+            <Extension Category="windows.fileTypeAssociation">
+                <FileTypeAssociation Name="suplog">
+                    <DisplayName>Sup log</DisplayName>
+                    <SupportedFileTypes>
+                        <FileType>.log</FileType>
+                    </SupportedFileTypes>
+                </FileTypeAssociation>
+            </Extension>
+        </Extensions>
     </Application>
   </Applications>
   <Capabilities>
@@ -49,6 +60,8 @@
     <!-- Saving a chat's photos and videos (plan U4: the viewer, the profile photo). -->
     <Capability Name="picturesLibrary" />
     <Capability Name="videosLibrary" />
+    <!-- supd's and the core's logs copied where USB reaches (Services/LogExport). -->
+    <Capability Name="documentsLibrary" />
     <!-- The phone's address book: the main page's "all" tab (spec UI §5.2). -->
     <m3:Capability Name="contacts" />
     <!-- Calls (voip plan V2): the microphone for a call's audio. -->

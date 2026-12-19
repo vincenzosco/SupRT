@@ -55,6 +55,11 @@ target_include_directories(tst_relay PRIVATE ${SUP_ROOT}/SupDaemon)
 target_compile_definitions(tst_relay PRIVATE SUP_CORE_BUILD)
 target_link_libraries(tst_relay PRIVATE iphlpapi)
 
+# Shared/logredact.h: phone numbers and message IDs masked in shared logs. C++11,
+# as the app builds it with MSVC 2013.
+sup_test(tst_logredact tst_logredact.cpp)
+set_target_properties(tst_logredact PROPERTIES CXX_STANDARD 11 CXX_EXTENSIONS OFF)
+
 # supd's toast text: AUMID, tag, XML (the WinRT calls are the device's).
 sup_test(tst_toast tst_toast.cpp ${SUP_ROOT}/SupDaemon/toastinfo.cpp)
 target_include_directories(tst_toast PRIVATE ${SUP_ROOT}/SupDaemon)

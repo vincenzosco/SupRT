@@ -204,6 +204,7 @@
     <ClInclude Include="Controls\Messages\QuotedMessageView.h"><Filter>Controls\Messages</Filter></ClInclude>
     <ClInclude Include="Controls\WaInputBox.h"><Filter>Controls</Filter></ClInclude>
     <ClInclude Include="Views\ChatInputPanel.xaml.h"><Filter>Views</Filter></ClInclude>
+    <ClInclude Include="Services\LogExport.h"><Filter>Services</Filter></ClInclude>
     <ClInclude Include="Services\PickerContinuation.h"><Filter>Services</Filter></ClInclude>
     <ClInclude Include="Controls\MediaCell.h"><Filter>Controls</Filter></ClInclude>
     <ClInclude Include="Controls\InfoField.h"><Filter>Controls</Filter></ClInclude>
@@ -552,6 +553,7 @@
     <ClCompile Include="Controls\Messages\QuotedMessageView.cpp"><Filter>Controls\Messages</Filter></ClCompile>
     <ClCompile Include="Controls\WaInputBox.cpp"><Filter>Controls</Filter></ClCompile>
     <ClCompile Include="Views\ChatInputPanel.xaml.cpp"><Filter>Views</Filter></ClCompile>
+    <ClCompile Include="Services\LogExport.cpp"><Filter>Services</Filter></ClCompile>
     <ClCompile Include="Services\PickerContinuation.cpp"><Filter>Services</Filter></ClCompile>
     <ClCompile Include="Controls\MediaCell.cpp"><Filter>Controls</Filter></ClCompile>
     <ClCompile Include="Controls\InfoField.cpp"><Filter>Controls</Filter></ClCompile>

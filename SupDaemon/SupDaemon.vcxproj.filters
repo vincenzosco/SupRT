@@ -29,6 +29,7 @@
     <ClCompile Include="..\Shared\wire\wire.cpp"><Filter>Shared\wire</Filter></ClCompile>
     <ClInclude Include="service.h"><Filter>Daemon</Filter></ClInclude>
     <ClInclude Include="relay.h"><Filter>Daemon</Filter></ClInclude>
+    <ClInclude Include="say.h"><Filter>Daemon</Filter></ClInclude>
     <ClInclude Include="toaster.h"><Filter>Daemon</Filter></ClInclude>
     <ClInclude Include="toastinfo.h"><Filter>Daemon</Filter></ClInclude>
     <ClInclude Include="pipeclient.h"><Filter>Daemon</Filter></ClInclude>

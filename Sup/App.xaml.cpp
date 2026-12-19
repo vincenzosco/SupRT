@@ -18,6 +18,7 @@
 #include "Pages\NewGroupPage.xaml.h"
 #include "Pages\SetupPage.xaml.h"
 #include "Services\AppHost.h"
+#include "Services\LogExport.h"
 #include "Services\PickerContinuation.h"
 #include "Views\InAppBanner.xaml.h"
 
@@ -163,6 +164,7 @@ void App::Open(IActivatedEventArgs^ e, String^ arguments, String^ chat)
 	// The window's dispatcher exists from here on: the services start now, and
 	// the core opens off the UI thread (AppHost::Start). The UI never waits for it.
 	Services::AppHost::Start(Window::Current->Dispatcher);
+	Services::LogExport::Run();
 	// An incoming call (or one just placed) brings the call screen up over
 	// whatever page is open, once (voip plan V2).
 	Services::AppHost::Current().Calls().SetShowScreen([]()

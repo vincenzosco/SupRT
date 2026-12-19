@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cstdio>
 
+#include "say.h"
 #include "toastinfo.h"
 #include "toasttag.h"
 
@@ -66,7 +67,7 @@ template <class T> void release(T *&p)
 
 void report(const char *step, HRESULT hr)
 {
-    if (FAILED(hr)) printf("supd: toast %s failed: 0x%08lx\n", step, (unsigned long)hr);
+    if (FAILED(hr)) say("supd: toast %s failed: 0x%08lx\n", step, (unsigned long)hr);
 }
 
 } // namespace
@@ -133,13 +134,13 @@ void Toaster::loop()
                                          IID_IToastNotificationManagerStatics, (void **)&manager);
         if (SUCCEEDED(got) && !notifier) got = manager->CreateToastNotifierWithId(HStr(_aumid), &notifier);
         if (FAILED(got)) {
-            if (!waiting) printf("supd: toast waits: notifier 0x%08lx, tried every 5 s\n", (unsigned long)got);
+            if (!waiting) say("supd: toast waits: notifier 0x%08lx, tried every 5 s\n", (unsigned long)got);
             waiting = true;
             std::unique_lock<std::mutex> lk(_m);
             _cv.wait_for(lk, std::chrono::seconds(5), [this] { return _stop; });
             continue;
         }
-        if (waiting) printf("supd: toast notifier ready\n");
+        if (waiting) say("supd: toast notifier ready\n");
         waiting = false;
         {
             std::lock_guard<std::mutex> lk(_m);
@@ -162,7 +163,7 @@ void Toaster::loop()
         }
         if (SUCCEEDED(hr)) hr = notifier->Show(toast);
         report("show", hr);
-        if (SUCCEEDED(hr)) printf("supd: toast shown, tag %ls\n", tag.c_str());
+        if (SUCCEEDED(hr)) say("supd: toast shown, tag %ls\n", tag.c_str());
         else release(notifier);  // the platform went away (restarted): got anew for the next toast
         release(toast2);
         release(toast);

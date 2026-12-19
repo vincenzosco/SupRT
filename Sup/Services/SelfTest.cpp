@@ -11,6 +11,7 @@
 #include <atomic>
 #include <exception>
 #include <thread>
+#include <vector>
 
 #include <wrl\client.h>
 #include <wrl\wrappers\corewrappers.h>
@@ -79,6 +80,69 @@ namespace
 	std::string Line(const char *name, bool ok, const std::string &detail)
 	{
 		return std::string(name) + (ok ? " ok " : " FAIL ") + detail + "\n";
+	}
+
+	// supd.blocked's state and the last lines of supd.log, from LocalState\sup.
+	std::string CheckSupd()
+	{
+		const std::wstring dir = std::wstring(Windows::Storage::ApplicationData::Current->LocalFolder->Path->Data()) + L"\\sup\\";
+		std::string out;
+		WIN32_FILE_ATTRIBUTE_DATA blocked;
+		if (GetFileAttributesExW((dir + L"supd.blocked").c_str(), GetFileExInfoStandard, &blocked))
+		{
+			SYSTEMTIME utc, t;
+			FileTimeToSystemTime(&blocked.ftLastWriteTime, &utc);
+			SystemTimeToTzSpecificLocalTime(nullptr, &utc, &t);
+			char when[32];
+			sprintf_s(when, "%02u-%02u %02u:%02u", t.wMonth, t.wDay, t.wHour, t.wMinute);
+			out = Line("supd", false, std::string("off since ") + when + ": the phone went down while it started at boot. "
+				"Settings: background off, then on, to try again");
+		}
+		else
+		{
+			out = Line("supd", true, "not blocked");
+		}
+		HANDLE h = CreateFile2((dir + L"logs\\supd.log").c_str(), GENERIC_READ,
+			FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, OPEN_EXISTING, nullptr);
+		if (h == INVALID_HANDLE_VALUE)
+		{
+			return out + Line("supd-log", false, "no supd.log");
+		}
+		// The last 2 KB are enough for its last lines.
+		FILE_STANDARD_INFO info = {};
+		GetFileInformationByHandleEx(h, FileStandardInfo, &info, sizeof info);
+		LARGE_INTEGER from;
+		from.QuadPart = info.EndOfFile.QuadPart > 2048 ? info.EndOfFile.QuadPart - 2048 : 0;
+		SetFilePointerEx(h, from, nullptr, FILE_BEGIN);
+		char buf[2048];
+		DWORD got = 0;
+		if (!ReadFile(h, buf, sizeof buf, &got, nullptr))
+		{
+			got = 0;
+		}
+		CloseHandle(h);
+		std::string tail(buf, got);
+		if (from.QuadPart > 0)
+		{
+			tail.erase(0, tail.find('\n') + 1);   // a cut line
+		}
+		std::vector<std::string> lines;
+		size_t at = 0;
+		while (at < tail.size())
+		{
+			size_t end = tail.find('\n', at);
+			if (end == std::string::npos) end = tail.size();
+			std::string line = tail.substr(at, end - at);
+			if (!line.empty() && line.back() == '\r') line.pop_back();
+			if (!line.empty()) lines.push_back(line);
+			at = end + 1;
+		}
+		const size_t first = lines.size() > 8 ? lines.size() - 8 : 0;
+		for (size_t i = first; i < lines.size(); ++i)
+		{
+			out += "supd-log " + lines[i] + "\n";
+		}
+		return out;
 	}
 
 	std::string CheckThread()
@@ -482,7 +546,8 @@ void Sup::Services::RunAppSelfTest(std::function<void(const std::string &report)
 		{
 			audio = Line("call-audio", false, "exception");
 		}
-		return Guarded("app-thread", &CheckThread) +
+		return Guarded("supd", &CheckSupd) +
+			Guarded("app-thread", &CheckThread) +
 			Guarded("sqlite", &CheckSqlite) +
 			Guarded("appcontainer", &CheckAppContainer) +
 			Guarded("call-caps", &CheckCallCaps) +

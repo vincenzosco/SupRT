@@ -29,6 +29,11 @@ Verb parseVerb(const std::string &v);
 std::wstring widen(const std::string &s);
 // The SCM binary path: "<image>" run "<dataDir>".
 std::wstring serviceCommandLine(const std::wstring &image, const std::wstring &dataDir);
+// Present while the core starts (supd.cpp guardedRelay says why), and renamed
+// to supd.blocked when found at start: supd stays off, and the app's self-test
+// says so (Services/SelfTest). install removes both.
+std::wstring fuseFile(const std::wstring &dataDir);
+std::wstring blockedFile(const std::wstring &dataDir);
 
 // SCM lifecycle (device). Each prints a human line and returns a process code.
 // install(dataDir, "") registers this exe; a non-empty path registers that image.

@@ -4,6 +4,8 @@
 
 #include <cstdio>
 
+#include "say.h"
+
 namespace sup {
 namespace supd {
 
@@ -51,9 +53,28 @@ std::wstring serviceCommandLine(const std::wstring &image, const std::wstring &d
     return L"\"" + image + L"\" run \"" + dataDir + L"\"";
 }
 
+std::wstring fuseFile(const std::wstring &dataDir)
+{
+    return dataDir + L"\\supd.fuse";
+}
+
+std::wstring blockedFile(const std::wstring &dataDir)
+{
+    return dataDir + L"\\supd.blocked";
+}
+
 // ----- SCM lifecycle (device) ---------------------------------------------
 
 namespace {
+
+// Started with the phone, supd put some Lumias into a boot loop (supd.cpp
+// guardedRelay says more); delayed, it did not.
+void delayStart(SC_HANDLE svc)
+{
+    SERVICE_DELAYED_AUTO_START_INFO info = { TRUE };
+    if (!ChangeServiceConfig2W(svc, SERVICE_CONFIG_DELAYED_AUTO_START_INFO, &info))
+        printf("no delayed start: %lu\n", GetLastError());
+}
 
 SC_HANDLE openService(DWORD access)
 {
@@ -83,6 +104,8 @@ int doInstall(const std::string &dataDir, const std::string &image)
         return 1;
     }
     const std::wstring path = serviceCommandLine(exe, data);
+    DeleteFileW(fuseFile(data).c_str());   // installed again: the user wants it tried again
+    DeleteFileW(blockedFile(data).c_str());
     SC_HANDLE scm = OpenSCManagerW(NULL, NULL, SC_MANAGER_CREATE_SERVICE);
     if (!scm) { printf("no service manager: %lu\n", GetLastError()); return 1; }
     SC_HANDLE svc = CreateServiceW(scm, kServiceName, kServiceName, SERVICE_ALL_ACCESS,
@@ -90,6 +113,7 @@ int doInstall(const std::string &dataDir, const std::string &image)
                                    SERVICE_ERROR_NORMAL, path.c_str(), NULL, NULL, NULL, NULL, NULL);
     if (svc) {
         printf("installed: %ls -> %ls\n", kServiceName, path.c_str());
+        delayStart(svc);
         CloseServiceHandle(svc);
         CloseServiceHandle(scm);
         return 0;
@@ -100,6 +124,7 @@ int doInstall(const std::string &dataDir, const std::string &image)
             ChangeServiceConfigW(svc, SERVICE_NO_CHANGE, SERVICE_AUTO_START, SERVICE_NO_CHANGE,
                                  path.c_str(), NULL, NULL, NULL, NULL, NULL, NULL);
             printf("already installed; image refreshed -> %ls\n", path.c_str());
+            delayStart(svc);
             CloseServiceHandle(svc);
         }
         CloseServiceHandle(scm);
@@ -193,7 +218,9 @@ void setState(DWORD state)
 {
     g_status.dwServiceType = SERVICE_WIN32_OWN_PROCESS;
     g_status.dwCurrentState = state;
-    g_status.dwControlsAccepted = (state == SERVICE_RUNNING) ? SERVICE_ACCEPT_STOP : 0;
+    // Shutdown too: the core then closes cleanly, and supd.log shows whether a
+    // phone sends it at all (a restart on a Lumia did not clear the fuse).
+    g_status.dwControlsAccepted = (state == SERVICE_RUNNING) ? SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN : 0;
     g_status.dwWin32ExitCode = NO_ERROR;
     g_status.dwWaitHint = 3000;
     SetServiceStatus(g_statusHandle, &g_status);
@@ -201,7 +228,8 @@ void setState(DWORD state)
 
 DWORD WINAPI ctrlHandler(DWORD ctrl, DWORD, LPVOID, LPVOID)
 {
-    if (ctrl == SERVICE_CONTROL_STOP) {
+    if (ctrl == SERVICE_CONTROL_STOP || ctrl == SERVICE_CONTROL_SHUTDOWN) {
+        say("supd: %s asked\n", ctrl == SERVICE_CONTROL_SHUTDOWN ? "shutdown" : "stop");
         setState(SERVICE_STOP_PENDING);
         SetEvent(g_stopEvent);
         return NO_ERROR;

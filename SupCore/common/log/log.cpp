@@ -2,6 +2,9 @@
 
 #include <windows.h>
 
+#include <fcntl.h>
+#include <io.h>
+
 #include <chrono>
 #include <cstdio>
 #include <ctime>
@@ -10,6 +13,7 @@
 #include <mutex>
 #include <system_error>
 
+#include "logredact.h"
 #include "paths.h"
 #include "threading/thread.h"
 
@@ -62,18 +66,36 @@ std::wstring wide(const std::string &utf8)
     return w;
 }
 
+// Written through to the flash: a phone that resets (supd looped some phones'
+// boot, issue #2) loses what the file cache held, and the last lines say why.
+FILE *openLog(const std::filesystem::path &p)
+{
+    HANDLE h = CreateFileW(p.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS,
+                           FILE_ATTRIBUTE_NORMAL | FILE_FLAG_WRITE_THROUGH, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return nullptr;
+    const int fd = _open_osfhandle(reinterpret_cast<intptr_t>(h), _O_APPEND | _O_BINARY);
+    if (fd < 0) {
+        CloseHandle(h);
+        return nullptr;
+    }
+    FILE *f = _fdopen(fd, "ab");
+    if (!f) _close(fd);
+    return f;
+}
+
 void write(const std::string &line)
 {
     OutputDebugStringW(wide(line + "\n").c_str());
     std::lock_guard<std::mutex> lk(g_logMutex);
     if (!g_logFile) return;
-    std::fprintf(g_logFile, "%s%s\n", stamp().c_str(), line.c_str());
+    // The debugger has the line whole; the file is shared (Shared/logredact.h).
+    std::fprintf(g_logFile, "%s%s\n", stamp().c_str(), logredact::redactIds(line).c_str());
     std::fflush(g_logFile);
     if (std::ftell(g_logFile) > kMaxLog) {  // keep one old file
         std::fclose(g_logFile);
         std::error_code ec;
         std::filesystem::rename(g_logPath, std::filesystem::path(g_logPath).concat(L".1"), ec);
-        g_logFile = _wfopen(g_logPath.c_str(), L"ab");
+        g_logFile = openLog(g_logPath);
     }
 }
 
@@ -96,7 +118,7 @@ void init(const std::string &logDir, const std::string &categories)
     std::lock_guard<std::mutex> lk(g_logMutex);
     if (g_logFile) std::fclose(g_logFile);
     g_logPath = paths::fsPath(logDir + "/core.log");
-    g_logFile = _wfopen(g_logPath.c_str(), L"ab");
+    g_logFile = openLog(g_logPath);
 }
 
 } // namespace log

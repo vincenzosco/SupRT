@@ -341,7 +341,10 @@ tests/build.cmd
   same `SupCore.dll` through `SupCore.lib` and relays frames between the C ABI and a named pipe the
   app serves (`Sup/Platform/NamedPipe`, `Services/PipeCoreLink`); `Settings::Background` picks that
   link over `InProcCoreLink`, and then no core runs in the app. Host-tested in `tst_pipe`,
-  `tst_relay`, `tst_apppipe`, `tst_supd_args`.
+  `tst_relay`, `tst_apppipe`, `tst_supd_args`. It starts delayed and guards itself against a
+  boot loop (`supd.fuse` / `supd.blocked`, issue #2); its log and the core's are written through,
+  masked (`Shared/logredact.h`, `tst_logredact`) and copied to `Documents\Sup logs` at the app's
+  launch (`Services/LogExport`); the self-test opens with supd's state (background design §6).
 - The seam is **Sup's control protocol** (`Shared/wire`: frames `Hello`, `Reply`, `State`,
   `Changed`, commands) passed through a tiny C ABI (`Shared/sup_core.h`). The core is the only
   writer of `sup.db`; the app reads it read-only and catches up by `seq`. With the daemon the same

@@ -8,6 +8,7 @@
 
 #include <cstdio>
 
+#include "say.h"
 #include "wire/protocol.h"
 #include "wire/wire.h"
 
@@ -110,7 +111,7 @@ bool Relay::run(const std::wstring &announceFile, HANDLE stop)
                 wire::SetForeground m;
                 wire::decode(frame.body, m);
                 _appInFront = m.on;
-                printf("supd: app %s\n", m.on ? "in front" : "away");
+                say("supd: app %s\n", m.on ? "in front" : "away");
             } catch (...) {
             }
         }
@@ -122,17 +123,19 @@ bool Relay::run(const std::wstring &announceFile, HANDLE stop)
                                 FALSE, &netWatch) != NO_ERROR)
         netWatch = NULL;   // no shortcut then: the core retries on its own
     DWORD backoff = kMinBackoffMs;
+    bool waiting = false;   // a streak of failed dials: said once
     for (;;) {
         const std::wstring name = readAnnounce(announceFile);
         if (!name.empty() && _pipe.dial(name)) {
             backoff = kMinBackoffMs;
-            printf("supd: app connected\n");
+            waiting = false;
+            say("supd: app connected\n");
             HANDLE wait[2] = { stop, _pipe.brokenEvent() };
             if (WaitForMultipleObjects(2, wait, FALSE, INFINITE) == WAIT_OBJECT_0)
                 break;
             _pipe.close();
             _appInFront = false;
-            printf("supd: app gone\n");
+            say("supd: app gone\n");
             // The app may have died in front: for the core it is away now. A
             // live app says SetForeground(true) again when it reconnects.
             // reqId 0: no app request has it, its Reply is ignored.
@@ -142,6 +145,9 @@ bool Relay::run(const std::wstring &announceFile, HANDLE stop)
             sup_core_post(_core, reinterpret_cast<const unsigned char *>(f.data()), (unsigned)f.size());
             continue;          // the app usually re-serves at once
         }
+        if (!waiting)
+            say("supd: waiting for the app (%s)\n", name.empty() ? "no pipe announced" : "its pipe does not answer");
+        waiting = true;
         if (WaitForSingleObject(stop, backoff) == WAIT_OBJECT_0)
             break;
         backoff = backoff * 2 < kMaxBackoffMs ? backoff * 2 : kMaxBackoffMs;

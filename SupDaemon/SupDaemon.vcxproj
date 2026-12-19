@@ -66,6 +66,7 @@
     <ClCompile Include="..\Shared\wire\wire.cpp" />
     <ClInclude Include="service.h" />
     <ClInclude Include="relay.h" />
+    <ClInclude Include="say.h" />
     <ClInclude Include="toaster.h" />
     <ClInclude Include="toastinfo.h" />
     <ClInclude Include="pipeclient.h" />

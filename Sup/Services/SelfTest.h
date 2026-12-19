@@ -3,6 +3,10 @@
 // The app's half of the self-test (the core's is host/selftest.h): what phase
 // 0 (spec §15) proves on the device about the app itself, kept as a
 // diagnostic - the emulator and the phone differ.
+//   supd          first, to be seen without scrolling: whether supd keeps
+//                 itself off since a boot went down while its core started
+//                 (supd.blocked, SupDaemon/supd.cpp; issue #2), then the last
+//                 lines of its log - the phone shows LocalState to no one
 //   app-thread    std::thread of the app's CRT (msvcp120_app)
 //   sqlite        sqlite3.dll loads into the app: until this call nothing in
 //                 Sup.exe imported it, so it never had

@@ -321,6 +321,7 @@
     <ClInclude Include="Views\ChatInputPanel.xaml.h">
       <DependentUpon>Views\ChatInputPanel.xaml</DependentUpon>
     </ClInclude>
+    <ClInclude Include="Services\LogExport.h" />
     <ClInclude Include="Services\PickerContinuation.h" />
     <ClInclude Include="Controls\MediaCell.h" />
     <ClInclude Include="Controls\InfoField.h" />
@@ -1082,6 +1083,7 @@
     <ClCompile Include="Views\ChatInputPanel.xaml.cpp">
       <DependentUpon>Views\ChatInputPanel.xaml</DependentUpon>
     </ClCompile>
+    <ClCompile Include="Services\LogExport.cpp" />
     <ClCompile Include="Services\PickerContinuation.cpp" />
     <ClCompile Include="Controls\MediaCell.cpp" />
     <ClCompile Include="Controls\InfoField.cpp" />
