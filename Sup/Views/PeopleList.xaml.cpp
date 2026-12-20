@@ -319,10 +319,20 @@ void PeopleList::OnRowChanging(ListViewBase^ sender, ContainerContentChangingEve
 		auto item = ref new MenuFlyoutItem();
 		item->Text = loc.GetLower(onStart ? L"SupUnpinFromStart" : L"SupPinToStart");
 		item->IsEnabled = true;
-		item->Click += ref new RoutedEventHandler([tileId, onStart, title, jid, logo](Object^, RoutedEventArgs^)
+		item->Click += ref new RoutedEventHandler([tileId, onStart, title, jid, logo, contact](Object^, RoutedEventArgs^)
 		{
-			SecondaryTile^ tile = onStart ? ref new SecondaryTile(tileId)
-				: ref new SecondaryTile(tileId, title, jid, ref new Uri(logo), TileSize::Square150x150);
+			SecondaryTile^ tile;
+			if (onStart) {
+				tile = ref new SecondaryTile(tileId);
+			} else {
+				tile = ref new SecondaryTile(tileId, title, jid, ref new Uri(L"ms-appx:///"), TileSize::Square150x150);
+				tile->DisplayName = title;
+				tile->ShortName = title;
+				// Logo su tutte le dimensioni per non sgranare su medium/large
+				tile->VisualElements->Square150x150Logo = ref new Uri(logo);
+				if (!contact->AvatarUri->IsEmpty())
+					tile->VisualElements->Square310x310Logo = ref new Uri(logo);
+			}
 			concurrency::create_task(onStart ? tile->RequestDeleteAsync() : tile->RequestCreateAsync()).then(&Ignore);
 		});
 		menu->Items->Append(item);
