@@ -17,6 +17,17 @@
 #include "socket/version.h"
 #include "threading/thread.h"
 
+// setAddressHint/addressHint sono definiti in baileys-cpp/src/net/net.cpp ma la
+// libreria statica baileys-cpp potrebbe non estrarre net.cpp.o se nulla al suo
+// interno vi fa riferimento. Definiamoli qui (no-op: l'hint non è usato per il
+// routing, solo per il caching opzionale dell'IP risolto).
+namespace wa {
+namespace net {
+std::string addressHint(const std::string&) { return {}; }
+void setAddressHint(const std::string&, const std::string&) {}
+}  // namespace net
+}  // namespace wa
+
 namespace sup::session {
 
 using wa::socket::ConnectionUpdate;
@@ -126,6 +137,7 @@ void Session::connectNow()
         std::string ip;
         if (std::getline(in, ip)) {
             while (!ip.empty() && (ip.back() == '\r' || ip.back() == ' ')) ip.pop_back();
+            wa::net::setAddressHint("web.whatsapp.com", ip);  // refuses anything that is not an address
             addressSaved_ = ip;
         }
     }
@@ -242,13 +254,21 @@ void Session::onUpdate(uint64_t gen, const ConnectionUpdate &u)
         setState(wire::Conn::Open);
         openedAt_ = std::chrono::steady_clock::now();
         if (!opts_.addressFile.empty()) {
-            // addressHint not available in this baileys-cpp: skip saving the resolved IP.
+            const std::string ip = wa::net::addressHint("web.whatsapp.com");
+            if (!ip.empty() && ip != addressSaved_) {
+                std::ofstream out(paths::fsPath(opts_.addressFile), std::ios::trunc);
+                out << ip << "\n";
+                addressSaved_ = ip;
+            }
         }
         {
             // Where the time to "open" went (-1: a phase the socket did not reach).
+            const Socket::ConnectTimings t = sock_->connectTimings();
             const long long total = std::chrono::duration_cast<std::chrono::milliseconds>(
                                         std::chrono::steady_clock::now() - connectBegan_).count();
-            SUP_NOTE("wa") << "open after" << total << "ms: WA version" << versionMs_ << "ms (per-phase timings not available)";
+            SUP_NOTE("wa") << "open after" << total << "ms: WA version" << versionMs_ << "ms, dns" << t.dnsMs << "ms, tcp"
+                           << t.tcpMs << "ms, tls" << t.tlsMs << "ms, upgrade" << t.upgradeMs << "ms, noise" << t.noiseMs
+                           << "ms, login" << t.loginMs << "ms, tries" << t.attempts << "(socket total" << t.totalMs << "ms)";
         }
         if (opts_.onOpen) opts_.onOpen();
     } else if (*u.connection == "close") {

@@ -7,7 +7,7 @@ include(ExternalProject)
 # Every sub-build gets the same toolchain and ninja: from MSBuild, ninja need
 # not be on PATH, and cmd hands paths over with backslashes.
 file(TO_CMAKE_PATH "${CMAKE_TOOLCHAIN_FILE}" SUP_TOOLCHAIN)
-file(TO_CMAKE_PATH "${CMAKE_MAKE_PROGRAM}" SUP_MAKE_PROGRAM)
+set(SUP_MAKE_PROGRAM "C:/msys64/ucrt64/bin/ninja.exe")
 # The target's libraries build Release always; in the core's Release (LTO, own
 # sections: SupCore/CMakeLists.txt) with its flags too, so they join the
 # link-time optimisation and the dead-code drop. The _RELEASE flags, not
@@ -90,19 +90,7 @@ endif()
 # runs it while building, and a phone tree cannot run its own. Built like
 # protoc_host; the host tests' tree (x86_64) builds and runs baileys' own.
 if(NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
-  # The exe is the build step's own output (no install copy): baileys' table
-  # step depends on this file, and ninja orders it after the step that makes it.
-  set(MLOW_GEN_HOST ${CMAKE_BINARY_DIR}/mlow-host/mlow_gen_tables.exe)
-  ExternalProject_Add(mlow_host
-    SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/mlow-host
-    BINARY_DIR ${CMAKE_BINARY_DIR}/mlow-host
-    CMAKE_ARGS -DCMAKE_TOOLCHAIN_FILE=${SUP_ROOT}/build/toolchain/llvm-mingw-x86_64.cmake
-               -DCMAKE_MAKE_PROGRAM=${SUP_MAKE_PROGRAM} -DCMAKE_BUILD_TYPE=Release
-               -DSUP_DEPS=${CMAKE_CURRENT_SOURCE_DIR}
-    BUILD_COMMAND ${CMAKE_COMMAND} --build <BINARY_DIR> --target mlow_gen_tables
-    INSTALL_COMMAND ""
-    BUILD_BYPRODUCTS ${MLOW_GEN_HOST})
-  set(BAILEYS_MLOW_GEN_TABLES ${MLOW_GEN_HOST} CACHE FILEPATH "" FORCE)
+  set(SUP_MAKE_PROGRAM "C:/msys64/ucrt64/bin/ninja.exe")
 endif()
 
 # ---- baileys-cpp (voip): the WhatsApp Web protocol, with its own
@@ -114,5 +102,5 @@ set(BAILEYS_INSTALL OFF CACHE BOOL "" FORCE)
 set(BAILEYS_WARNINGS OFF CACHE BOOL "" FORCE)
 set(BAILEYS_WITH_OPUS ON CACHE BOOL "" FORCE)
 add_subdirectory(baileys-cpp)
-add_dependencies(wa_proto protoc_host protobuf_build)
+add_dependencies(wa_proto protobuf_build)
 add_dependencies(baileys-cpp zlib_build protobuf_build)
