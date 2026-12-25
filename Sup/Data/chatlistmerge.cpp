@@ -76,7 +76,7 @@ bool chatListed(const ChatRow &r, ChatPart part)
     {
     case ChatPart::Pinned: return r.pinned && !r.archived;
     case ChatPart::Archived: return r.archived && r.lastTs > 0;
-    default: return !r.archived && !r.pinned && r.lastTs > 0;
+    default: return !r.archived && !r.pinned && r.lastTs > 0 && r.kind != ChatKind::Newsletter;
     }
 }
 
